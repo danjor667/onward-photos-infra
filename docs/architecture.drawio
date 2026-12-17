@@ -1,0 +1,127 @@
+<mxGraphModel adaptiveColors="auto" dx="1700" dy="900" grid="1" gridSize="10" guides="1" page="1" pageScale="1" pageWidth="1700" pageHeight="900">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="Onward Logistics: delivery photo service. Photos are private in S3, reachable only through the app, and copied to a second Region" style="text;html=1;fontSize=18;fontStyle=1;align=left;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="1">
+      <mxGeometry x="30" y="0" width="1500" height="36" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="users" value="&lt;b&gt;Customers, merchants, riders&lt;/b&gt;&lt;br&gt;web browser" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="30" y="360" width="130" height="80" as="geometry"/>
+    </mxCell>
+    <mxCell id="cf" value="&lt;b&gt;Amazon CloudFront&lt;/b&gt;&lt;br&gt;public, global edge cache&lt;br&gt;caches /photos/*, never caches pages or uploads" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="200" y="350" width="150" height="100" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="regionA" value="Region A: eu-central-1 (Frankfurt), primary" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#147eba;dashed=1;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;fontStyle=1;fontSize=14;arcSize=2;" vertex="1" parent="1">
+      <mxGeometry x="380" y="50" width="900" height="790" as="geometry"/>
+    </mxCell>
+    <mxCell id="vpc" value="VPC 10.0.0.0/16, two Availability Zones (a and b)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#248814;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;fontStyle=1;fontSize=13;arcSize=2;" vertex="1" parent="1">
+      <mxGeometry x="400" y="90" width="860" height="560" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="pubband" value="PUBLIC subnets (a, b): reachable from the internet" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e6f2e0;strokeColor=#82b366;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=12;arcSize=4;" vertex="1" parent="1">
+      <mxGeometry x="420" y="125" width="820" height="115" as="geometry"/>
+    </mxCell>
+    <mxCell id="nata" value="NAT gateway (AZ a)&lt;br&gt;outbound only" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="440" y="165" width="150" height="55" as="geometry"/>
+    </mxCell>
+    <mxCell id="alb" value="&lt;b&gt;Application Load Balancer&lt;/b&gt;&lt;br&gt;internet-facing, HTTP 80&lt;br&gt;403 unless CloudFront secret header" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="680" y="160" width="230" height="65" as="geometry"/>
+    </mxCell>
+    <mxCell id="natb" value="NAT gateway (AZ b)&lt;br&gt;outbound only" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="1050" y="165" width="150" height="55" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="appband" value="PRIVATE app subnets (a, b): no public IPs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=12;arcSize=4;" vertex="1" parent="1">
+      <mxGeometry x="420" y="275" width="820" height="130" as="geometry"/>
+    </mxCell>
+    <mxCell id="taska" value="&lt;b&gt;ECS Fargate task (AZ a)&lt;/b&gt;&lt;br&gt;Django app container, port 8000" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="520" y="320" width="250" height="65" as="geometry"/>
+    </mxCell>
+    <mxCell id="taskb" value="&lt;b&gt;ECS Fargate task (AZ b)&lt;/b&gt;&lt;br&gt;Django app container, port 8000" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="880" y="320" width="250" height="65" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="dbband" value="ISOLATED database subnets (a, b): only route is local, no internet path" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=12;arcSize=4;" vertex="1" parent="1">
+      <mxGeometry x="420" y="440" width="560" height="190" as="geometry"/>
+    </mxCell>
+    <mxCell id="rdsp" value="&lt;b&gt;RDS PostgreSQL, primary&lt;/b&gt;&lt;br&gt;AZ a, not public&lt;br&gt;photo details + S3 key only" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="450" y="485" width="210" height="110" as="geometry"/>
+    </mxCell>
+    <mxCell id="rdss" value="&lt;b&gt;RDS standby&lt;/b&gt;&lt;br&gt;AZ b, automatic failover&lt;br&gt;backups kept 7 days" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="740" y="485" width="210" height="110" as="geometry"/>
+    </mxCell>
+    <mxCell id="vpce" value="S3 gateway endpoint&lt;br&gt;private path to S3" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="1030" y="490" width="190" height="60" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="s3a" value="&lt;b&gt;S3 photo bucket&lt;/b&gt;&lt;br&gt;private, Block Public Access, versioned, encrypted&lt;br&gt;only the app task role can read or write" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="940" y="700" width="320" height="90" as="geometry"/>
+    </mxCell>
+    <mxCell id="sm" value="Secrets Manager&lt;br&gt;DB password, Django key, header secret" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="420" y="700" width="260" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="ecr" value="ECR&lt;br&gt;application image" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="710" y="700" width="190" height="70" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="regionB" value="Region B: eu-west-1 (Ireland), replica of photos only" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#147eba;dashed=1;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;fontStyle=1;fontSize=14;arcSize=3;" vertex="1" parent="1">
+      <mxGeometry x="1360" y="640" width="310" height="200" as="geometry"/>
+    </mxCell>
+    <mxCell id="s3b" value="&lt;b&gt;S3 replica bucket&lt;/b&gt;&lt;br&gt;private, versioned, encrypted&lt;br&gt;deletes do not replicate" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="1385" y="700" width="260" height="90" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e1" value="1. HTTPS request (upload or view)" style="endArrow=classic;html=1;strokeWidth=2;fontSize=12;fontStyle=1;" edge="1" parent="1" source="users" target="cf">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e2" value="2. HTTP + secret header" style="endArrow=classic;html=1;strokeWidth=2;edgeStyle=orthogonalEdgeStyle;fontSize=12;fontStyle=1;" edge="1" parent="1" source="cf" target="alb">
+      <mxGeometry relative="1" as="geometry">
+        <Array as="points"><mxPoint x="275" y="192"/></Array>
+      </mxGeometry>
+    </mxCell>
+    <mxCell id="e3a" value="3. forward" style="endArrow=classic;html=1;strokeWidth=2;edgeStyle=orthogonalEdgeStyle;fontSize=12;fontStyle=1;" edge="1" parent="1" source="alb" target="taska">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e3b" value="" style="endArrow=classic;html=1;strokeWidth=2;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="alb" target="taskb">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e4" value="4. save details (SQL, TLS)" style="endArrow=classic;html=1;strokeWidth=2;edgeStyle=orthogonalEdgeStyle;fontSize=12;fontStyle=1;" edge="1" parent="1" source="taska" target="rdsp">
+      <mxGeometry relative="1" as="geometry">
+        <Array as="points"><mxPoint x="560" y="420"/><mxPoint x="555" y="420"/></Array>
+      </mxGeometry>
+    </mxCell>
+    <mxCell id="e4b" value="" style="endArrow=classic;html=1;strokeWidth=2;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="taskb" target="rdsp">
+      <mxGeometry relative="1" as="geometry">
+        <Array as="points"><mxPoint x="1005" y="420"/><mxPoint x="600" y="420"/></Array>
+      </mxGeometry>
+    </mxCell>
+    <mxCell id="e5" value="5. write or read photo file" style="endArrow=classic;html=1;strokeWidth=2;edgeStyle=orthogonalEdgeStyle;fontSize=12;fontStyle=1;" edge="1" parent="1" source="taskb" target="vpce">
+      <mxGeometry relative="1" as="geometry">
+        <Array as="points"><mxPoint x="1125" y="420"/><mxPoint x="1125" y="520"/></Array>
+      </mxGeometry>
+    </mxCell>
+    <mxCell id="e6" value="" style="endArrow=classic;html=1;strokeWidth=2;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="vpce" target="s3a">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e7" value="6. copy of every photo, asynchronous (cross-Region replication)" style="endArrow=classic;html=1;strokeWidth=3;strokeColor=#b85450;dashed=1;edgeStyle=orthogonalEdgeStyle;fontSize=12;fontStyle=1;fontColor=#b85450;" edge="1" parent="1" source="s3a" target="s3b">
+      <mxGeometry relative="1" as="geometry">
+        <Array as="points"><mxPoint x="1300" y="745"/><mxPoint x="1300" y="745"/></Array>
+      </mxGeometry>
+    </mxCell>
+    <mxCell id="e8" value="synchronous replication" style="endArrow=classic;startArrow=classic;html=1;dashed=1;fontSize=11;" edge="1" parent="1" source="rdsp" target="rdss">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="viewflow" value="&lt;b&gt;View flow:&lt;/b&gt; the gallery page lists rows from RDS. Each photo is an app path /photos/id/. On a CloudFront cache hit the photo comes from the edge. On a miss CloudFront asks the ALB, the task reads the file from the private bucket through the S3 endpoint, and CloudFront keeps a copy." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;strokeColor=#666666;fillColor=#ffffff;spacing=8;rounded=1;" vertex="1" parent="1">
+      <mxGeometry x="30" y="500" width="330" height="150" as="geometry"/>
+    </mxCell>
+    <mxCell id="legend" value="&lt;b&gt;Legend&lt;/b&gt;&lt;br&gt;Green = public (internet can reach it)&lt;br&gt;Blue = private (no internet inbound)&lt;br&gt;Yellow = database&lt;br&gt;Orange = photo storage&lt;br&gt;Red dashed = Region copy&lt;br&gt;Photos are never reachable directly from S3; the app is the only reader." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;strokeColor=#666666;fillColor=#ffffff;spacing=8;rounded=1;" vertex="1" parent="1">
+      <mxGeometry x="30" y="670" width="330" height="170" as="geometry"/>
+    </mxCell>
+    <mxCell id="lost" value="&lt;b&gt;If Region A is lost:&lt;/b&gt; every photo survives in Region B. The app and database are in Region A only and are rebuilt from the repositories and the database backups." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;strokeColor=#b85450;fillColor=#ffffff;spacing=8;rounded=1;" vertex="1" parent="1">
+      <mxGeometry x="1360" y="520" width="310" height="100" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>
