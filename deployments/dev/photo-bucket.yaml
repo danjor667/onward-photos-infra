@@ -1,0 +1,13 @@
+# GitSync deployment file for stack onward-dev-photos-photo-bucket.
+template-file-path: templates/photo-bucket.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  # Name is deterministic: <project>-<env>-photos-replica-<account>-<replica region>.
+  ReplicaBucketArn: arn:aws:s3:::onward-dev-photos-replica-585008053249-eu-west-1
+  NoncurrentVersionDays: "30"
+  InfrequentAccessAfterDays: "90"
+tags:
+  Project: onward
+  Environment: dev
+  Owner: Jordan Steve

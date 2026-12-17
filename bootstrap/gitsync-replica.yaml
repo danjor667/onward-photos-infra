@@ -1,0 +1,52 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Onward Logistics photos - bootstrap, SECOND Region. Links this repository to
+  the second Region and syncs the replica bucket stack with the role created
+  by the primary Region's gitsync stack.
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, test, prod]
+  Purpose:
+    Type: String
+    Default: photos
+  Owner:
+    Type: String
+  ConnectionArn:
+    Type: String
+    Description: Approved GitHub connection in this Region.
+  GitHubOwner:
+    Type: String
+  InfraRepositoryName:
+    Type: String
+  Branch:
+    Type: String
+    Default: main
+
+Resources:
+  RepositoryLink:
+    Type: AWS::CodeStarConnections::RepositoryLink
+    Properties:
+      ConnectionArn: !Ref ConnectionArn
+      OwnerId: !Ref GitHubOwner
+      RepositoryName: !Ref InfraRepositoryName
+      Tags:
+        - Key: Project
+          Value: onward
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+  ReplicaBucketSync:
+    Type: AWS::CodeStarConnections::SyncConfiguration
+    Properties:
+      SyncType: CFN_STACK_SYNC
+      ResourceName: !Sub 'onward-${Environment}-${Purpose}-replica-bucket'
+      RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
+      Branch: !Ref Branch
+      ConfigFile: !Sub 'deployments/${Environment}/replica-bucket.yaml'
+      RoleArn: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/onward-${Environment}-${Purpose}-gitsync'
+      PublishDeploymentStatus: ENABLED
+      TriggerResourceUpdateOn: FILE_CHANGE

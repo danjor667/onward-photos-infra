@@ -1,0 +1,33 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Onward Logistics photos - bootstrap. A GitHub connection for the SECOND
+  Region, where the replica bucket stack is synced. A new connection starts as
+  PENDING: GitHub requires a person to approve it once in the browser.
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, test, prod]
+  Purpose:
+    Type: String
+    Default: photos
+  Owner:
+    Type: String
+
+Resources:
+  GitHubConnection:
+    Type: AWS::CodeStarConnections::Connection
+    Properties:
+      ConnectionName: !Sub 'onward-${Environment}-${Purpose}'
+      ProviderType: GitHub
+      Tags:
+        - Key: Project
+          Value: onward
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+Outputs:
+  ConnectionArn:
+    Value: !Ref GitHubConnection

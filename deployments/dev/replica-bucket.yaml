@@ -1,0 +1,11 @@
+# GitSync deployment file for stack onward-dev-photos-replica-bucket.
+# Sync this file to the SECOND Region (eu-west-1).
+template-file-path: templates/replica-bucket.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  NoncurrentVersionDays: "30"
+tags:
+  Project: onward
+  Environment: dev
+  Owner: Jordan Steve

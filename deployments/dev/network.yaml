@@ -1,4 +1,5 @@
-template-file-path: templates/01-network.yaml
+# GitSync deployment file for stack onward-dev-photos-network.
+template-file-path: templates/network.yaml
 parameters:
   Project: onward
   Environment: dev
@@ -7,5 +8,4 @@ parameters:
 tags:
   Project: onward
   Environment: dev
-  Owner: platform-team
-  ManagedBy: cloudformation
+  Owner: Jordan Steve

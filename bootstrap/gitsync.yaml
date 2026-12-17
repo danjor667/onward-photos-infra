@@ -1,0 +1,274 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Onward Logistics photos - bootstrap, PRIMARY Region. Tells CloudFormation
+  GitSync which stacks to keep in sync with this repository, and gives it a
+  role to do so. After this, every stack is created and updated by a Git push.
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, test, prod]
+  Purpose:
+    Type: String
+    Default: photos
+  Owner:
+    Type: String
+  ConnectionArn:
+    Type: String
+    Description: ARN of an approved GitHub connection in this Region.
+  GitHubOwner:
+    Type: String
+  InfraRepositoryName:
+    Type: String
+  Branch:
+    Type: String
+    Default: main
+  DeployPhase:
+    Type: String
+    AllowedValues: ['1', '2', '3', '4']
+    Default: '1'
+    Description: >-
+      Stacks depend on each other, so they are switched on in order.
+      1 = network, registry. 2 = + photo-bucket, database (needs the replica
+      bucket stack in the second Region). 3 = + app (starts with no tasks until
+      an image exists). 4 = + cdn.
+
+Conditions:
+  Phase2: !Not [!Equals [!Ref DeployPhase, '1']]
+  Phase3: !Or [!Equals [!Ref DeployPhase, '3'], !Equals [!Ref DeployPhase, '4']]
+  Phase4: !Equals [!Ref DeployPhase, '4']
+
+Resources:
+  RepositoryLink:
+    Type: AWS::CodeStarConnections::RepositoryLink
+    Properties:
+      ConnectionArn: !Ref ConnectionArn
+      OwnerId: !Ref GitHubOwner
+      RepositoryName: !Ref InfraRepositoryName
+      Tags:
+        - Key: Project
+          Value: onward
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ------------------------------------------------------- GitSync role ----
+  GitSyncPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub 'onward-${Environment}-${Purpose}-gitsync'
+      Description: Permissions CloudFormation GitSync needs to create and run change sets.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: SyncToCloudFormation
+            Effect: Allow
+            Action:
+              - cloudformation:CreateChangeSet
+              - cloudformation:DeleteChangeSet
+              - cloudformation:DescribeChangeSet
+              - cloudformation:DescribeStackEvents
+              - cloudformation:DescribeStacks
+              - cloudformation:ExecuteChangeSet
+              - cloudformation:GetTemplate
+              - cloudformation:ListChangeSets
+              - cloudformation:ListStacks
+              - cloudformation:ValidateTemplate
+            Resource: '*'
+          - Sid: PolicyForManagedRules
+            Effect: Allow
+            Action:
+              - events:PutRule
+              - events:PutTargets
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'events:ManagedBy': [cloudformation.sync.codeconnections.amazonaws.com]
+          - Sid: PolicyForDescribingRule
+            Effect: Allow
+            Action: events:DescribeRule
+            Resource: '*'
+
+  DeployPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub 'onward-${Environment}-${Purpose}-deploy'
+      Description: What the stacks in the photos infrastructure repository may create. IAM and S3 are limited to onward-* names.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ServicesUsedByTheTemplates
+            Effect: Allow
+            Action:
+              - cloudfront:*
+              - ec2:*
+              - ecr:*
+              - ecs:*
+              - elasticloadbalancing:*
+              - logs:*
+              - rds:*
+              - secretsmanager:*
+              - kms:CreateGrant
+              - kms:DescribeKey
+              - kms:Decrypt
+              - kms:GenerateDataKey
+            Resource: '*'
+          - Sid: OnwardBucketsOnly
+            Effect: Allow
+            Action: s3:*
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::onward-*'
+              - !Sub 'arn:${AWS::Partition}:s3:::onward-*/*'
+          - Sid: OnwardRolesOnly
+            Effect: Allow
+            Action:
+              - iam:CreateRole
+              - iam:DeleteRole
+              - iam:GetRole
+              - iam:ListAttachedRolePolicies
+              - iam:ListRolePolicies
+              - iam:PassRole
+              - iam:TagRole
+              - iam:UntagRole
+              - iam:UpdateAssumeRolePolicy
+              - iam:UpdateRole
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/onward-*'
+          - Sid: AttachOnlyKnownPolicies
+            Effect: Allow
+            Action:
+              - iam:AttachRolePolicy
+              - iam:DetachRolePolicy
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/onward-*'
+            Condition:
+              ArnLike:
+                'iam:PolicyARN':
+                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/onward-*'
+                  - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+          - Sid: OnwardPoliciesOnly
+            Effect: Allow
+            Action:
+              - iam:CreatePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicy
+              - iam:DeletePolicyVersion
+              - iam:GetPolicy
+              - iam:GetPolicyVersion
+              - iam:ListPolicyVersions
+              - iam:TagPolicy
+              - iam:UntagPolicy
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/onward-*'
+          - Sid: ServiceLinkedRoles
+            Effect: Allow
+            Action: iam:CreateServiceLinkedRole
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*'
+
+  GitSyncRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'onward-${Environment}-${Purpose}-gitsync'
+      Description: Used by CloudFormation GitSync to deploy the stacks in the photos infrastructure repository.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CfnGitSyncTrustPolicy
+            Effect: Allow
+            Principal:
+              Service:
+                - cloudformation.sync.codeconnections.amazonaws.com
+                - cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - !Ref GitSyncPolicy
+        - !Ref DeployPolicy
+      Tags:
+        - Key: Project
+          Value: onward
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ------------------------------------------------ One sync per stack ----
+  NetworkSync:
+    Type: AWS::CodeStarConnections::SyncConfiguration
+    Properties:
+      SyncType: CFN_STACK_SYNC
+      ResourceName: !Sub 'onward-${Environment}-${Purpose}-network'
+      RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
+      Branch: !Ref Branch
+      ConfigFile: !Sub 'deployments/${Environment}/network.yaml'
+      RoleArn: !GetAtt GitSyncRole.Arn
+      PublishDeploymentStatus: ENABLED
+      TriggerResourceUpdateOn: FILE_CHANGE
+
+  RegistrySync:
+    Type: AWS::CodeStarConnections::SyncConfiguration
+    Properties:
+      SyncType: CFN_STACK_SYNC
+      ResourceName: !Sub 'onward-${Environment}-${Purpose}-registry'
+      RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
+      Branch: !Ref Branch
+      ConfigFile: !Sub 'deployments/${Environment}/registry.yaml'
+      RoleArn: !GetAtt GitSyncRole.Arn
+      PublishDeploymentStatus: ENABLED
+      TriggerResourceUpdateOn: FILE_CHANGE
+
+  PhotoBucketSync:
+    Type: AWS::CodeStarConnections::SyncConfiguration
+    Condition: Phase2
+    Properties:
+      SyncType: CFN_STACK_SYNC
+      ResourceName: !Sub 'onward-${Environment}-${Purpose}-photo-bucket'
+      RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
+      Branch: !Ref Branch
+      ConfigFile: !Sub 'deployments/${Environment}/photo-bucket.yaml'
+      RoleArn: !GetAtt GitSyncRole.Arn
+      PublishDeploymentStatus: ENABLED
+      TriggerResourceUpdateOn: FILE_CHANGE
+
+  DatabaseSync:
+    Type: AWS::CodeStarConnections::SyncConfiguration
+    Condition: Phase2
+    Properties:
+      SyncType: CFN_STACK_SYNC
+      ResourceName: !Sub 'onward-${Environment}-${Purpose}-database'
+      RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
+      Branch: !Ref Branch
+      ConfigFile: !Sub 'deployments/${Environment}/database.yaml'
+      RoleArn: !GetAtt GitSyncRole.Arn
+      PublishDeploymentStatus: ENABLED
+      TriggerResourceUpdateOn: FILE_CHANGE
+
+  AppSync:
+    Type: AWS::CodeStarConnections::SyncConfiguration
+    Condition: Phase3
+    Properties:
+      SyncType: CFN_STACK_SYNC
+      ResourceName: !Sub 'onward-${Environment}-${Purpose}-app'
+      RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
+      Branch: !Ref Branch
+      ConfigFile: !Sub 'deployments/${Environment}/app.yaml'
+      RoleArn: !GetAtt GitSyncRole.Arn
+      PublishDeploymentStatus: ENABLED
+      TriggerResourceUpdateOn: FILE_CHANGE
+
+  CdnSync:
+    Type: AWS::CodeStarConnections::SyncConfiguration
+    Condition: Phase4
+    Properties:
+      SyncType: CFN_STACK_SYNC
+      ResourceName: !Sub 'onward-${Environment}-${Purpose}-cdn'
+      RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
+      Branch: !Ref Branch
+      ConfigFile: !Sub 'deployments/${Environment}/cdn.yaml'
+      RoleArn: !GetAtt GitSyncRole.Arn
+      PublishDeploymentStatus: ENABLED
+      TriggerResourceUpdateOn: FILE_CHANGE
+
+Outputs:
+  GitSyncRoleArn:
+    Value: !GetAtt GitSyncRole.Arn

@@ -1,14 +1,14 @@
-template-file-path: templates/06-app.yaml
+# GitSync deployment file for stack onward-dev-photos-app.
+template-file-path: templates/app.yaml
 parameters:
   Project: onward
   Environment: dev
   # First deploy: DesiredCount "0" (no image yet). Then set the pushed tag and "2".
   ImageTag: latest-placeholder
   DesiredCount: "0"
-  StudentFullName: YOUR FULL NAME
+  StudentFullName: Jordan Steve
   EnforceOriginHeader: "true"
 tags:
   Project: onward
   Environment: dev
-  Owner: platform-team
-  ManagedBy: cloudformation
+  Owner: Jordan Steve

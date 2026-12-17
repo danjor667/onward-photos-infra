@@ -1,0 +1,9 @@
+# GitSync deployment file for stack onward-dev-photos-registry.
+template-file-path: templates/registry.yaml
+parameters:
+  Project: onward
+  Environment: dev
+tags:
+  Project: onward
+  Environment: dev
+  Owner: Jordan Steve

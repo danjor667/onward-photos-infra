@@ -1,6 +1,7 @@
+# GitSync deployment file for stack onward-dev-photos-cdn.
 # CloudFront stacks must be synced in us-east-1 only for ACM certificates;
 # a distribution with the default certificate can be created from any Region.
-template-file-path: templates/07-cdn.yaml
+template-file-path: templates/cdn.yaml
 parameters:
   Project: onward
   Environment: dev
@@ -8,5 +9,4 @@ parameters:
 tags:
   Project: onward
   Environment: dev
-  Owner: platform-team
-  ManagedBy: cloudformation
+  Owner: Jordan Steve
