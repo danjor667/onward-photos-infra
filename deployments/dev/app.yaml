@@ -3,9 +3,8 @@ template-file-path: templates/app.yaml
 parameters:
   Project: onward
   Environment: dev
-  # First deploy: DesiredCount "0" (no image yet). Then set the pushed tag and "2".
-  ImageTag: latest-placeholder
-  DesiredCount: "0"
+  ImageTag: 53fff02
+  DesiredCount: "2"
   StudentFullName: Jordan Steve
   EnforceOriginHeader: "true"
 tags:
