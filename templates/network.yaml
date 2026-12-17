@@ -14,6 +14,24 @@ Parameters:
   VpcCidr:
     Type: String
     Default: 10.0.0.0/16
+  PublicSubnetACidr:
+    Type: String
+    Default: 10.0.0.0/24
+  PublicSubnetBCidr:
+    Type: String
+    Default: 10.0.1.0/24
+  AppSubnetACidr:
+    Type: String
+    Default: 10.0.2.0/24
+  AppSubnetBCidr:
+    Type: String
+    Default: 10.0.3.0/24
+  DbSubnetACidr:
+    Type: String
+    Default: 10.0.4.0/24
+  DbSubnetBCidr:
+    Type: String
+    Default: 10.0.5.0/24
   ContainerPort:
     Type: Number
     Default: 8000
@@ -58,7 +76,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs ""]
-      CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 6, 8]]
+      CidrBlock: !Ref PublicSubnetACidr
       MapPublicIpOnLaunch: false
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-public-a" }
@@ -67,7 +85,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [1, !GetAZs ""]
-      CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 6, 8]]
+      CidrBlock: !Ref PublicSubnetBCidr
       MapPublicIpOnLaunch: false
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-public-b" }
@@ -78,7 +96,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs ""]
-      CidrBlock: !Select [2, !Cidr [!Ref VpcCidr, 6, 8]]
+      CidrBlock: !Ref AppSubnetACidr
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-app-a" }
   AppSubnetB:
@@ -86,7 +104,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [1, !GetAZs ""]
-      CidrBlock: !Select [3, !Cidr [!Ref VpcCidr, 6, 8]]
+      CidrBlock: !Ref AppSubnetBCidr
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-app-b" }
 
@@ -96,7 +114,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs ""]
-      CidrBlock: !Select [4, !Cidr [!Ref VpcCidr, 6, 8]]
+      CidrBlock: !Ref DbSubnetACidr
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-db-a" }
   DbSubnetB:
@@ -104,7 +122,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [1, !GetAZs ""]
-      CidrBlock: !Select [5, !Cidr [!Ref VpcCidr, 6, 8]]
+      CidrBlock: !Ref DbSubnetBCidr
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-db-b" }
 
