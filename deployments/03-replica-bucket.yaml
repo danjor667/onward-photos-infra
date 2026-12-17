@@ -1,0 +1,11 @@
+# Sync this file to the SECOND Region (eu-central-1).
+template-file-path: templates/03-replica-bucket.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  NoncurrentVersionDays: "30"
+tags:
+  Project: onward
+  Environment: dev
+  Owner: platform-team
+  ManagedBy: cloudformation

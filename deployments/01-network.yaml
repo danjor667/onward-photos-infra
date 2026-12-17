@@ -1,0 +1,11 @@
+template-file-path: templates/01-network.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  ContainerPort: "8000"
+  CloudFrontPrefixListId: ""
+tags:
+  Project: onward
+  Environment: dev
+  Owner: platform-team
+  ManagedBy: cloudformation

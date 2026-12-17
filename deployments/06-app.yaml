@@ -1,0 +1,14 @@
+template-file-path: templates/06-app.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  # First deploy: DesiredCount "0" (no image yet). Then set the pushed tag and "2".
+  ImageTag: latest-placeholder
+  DesiredCount: "0"
+  StudentFullName: YOUR FULL NAME
+  EnforceOriginHeader: "true"
+tags:
+  Project: onward
+  Environment: dev
+  Owner: platform-team
+  ManagedBy: cloudformation

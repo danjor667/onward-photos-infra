@@ -1,0 +1,138 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Onward photos - primary photo bucket. Private, versioned, encrypted, and
+  replicated to the replica bucket in the second Region.
+
+Parameters:
+  Project:
+    Type: String
+    Default: onward
+  Environment:
+    Type: String
+    Default: dev
+  ReplicaBucketArn:
+    Type: String
+    Description: Output ReplicaBucketArn of the 03-replica-bucket stack (second Region).
+  NoncurrentVersionDays:
+    Type: Number
+    Default: 30
+    Description: Days a deleted or replaced photo version stays recoverable.
+  InfrequentAccessAfterDays:
+    Type: Number
+    Default: 90
+    Description: Days before current photos move to S3 Standard-IA.
+
+Resources:
+  PhotoBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${Project}-${Environment}-photos-${AWS::AccountId}-${AWS::Region}"
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: tier-and-expire
+            Status: Enabled
+            Transitions:
+              - StorageClass: STANDARD_IA
+                TransitionInDays: !Ref InfrequentAccessAfterDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: !Ref NoncurrentVersionDays
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      ReplicationConfiguration:
+        Role: !GetAtt ReplicationRole.Arn
+        Rules:
+          - Id: replicate-all-photos
+            Status: Enabled
+            Priority: 1
+            Filter:
+              Prefix: ""
+            # A delete in the primary does not remove the replica copy.
+            DeleteMarkerReplication:
+              Status: Disabled
+            Destination:
+              Bucket: !Ref ReplicaBucketArn
+              StorageClass: STANDARD
+
+  # No bucket policy grants anyone outside the account access. Only IAM
+  # principals in this account that hold an allow (the app task role) can read.
+  PhotoBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref PhotoBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt PhotoBucket.Arn
+              - !Sub "${PhotoBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+
+  # Managed policy (not inline) for the replication role.
+  ReplicationPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${Project}-${Environment}-photos-replication"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - s3:GetReplicationConfiguration
+              - s3:ListBucket
+            Resource: !Sub "arn:${AWS::Partition}:s3:::${Project}-${Environment}-photos-${AWS::AccountId}-${AWS::Region}"
+          - Effect: Allow
+            Action:
+              - s3:GetObjectVersionForReplication
+              - s3:GetObjectVersionAcl
+              - s3:GetObjectVersionTagging
+            Resource: !Sub "arn:${AWS::Partition}:s3:::${Project}-${Environment}-photos-${AWS::AccountId}-${AWS::Region}/*"
+          - Effect: Allow
+            Action:
+              - s3:ReplicateObject
+              - s3:ReplicateTags
+            Resource: !Sub "${ReplicaBucketArn}/*"
+
+  ReplicationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Project}-${Environment}-photos-replication"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: s3.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref ReplicationPolicy
+
+Outputs:
+  PhotoBucketName:
+    Value: !Ref PhotoBucket
+    Export: { Name: !Sub "${Project}-${Environment}-PhotoBucketName" }
+  PhotoBucketArn:
+    Value: !GetAtt PhotoBucket.Arn
+    Export: { Name: !Sub "${Project}-${Environment}-PhotoBucketArn" }

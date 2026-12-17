@@ -1,0 +1,12 @@
+# CloudFront stacks must be synced in us-east-1 only for ACM certificates;
+# a distribution with the default certificate can be created from any Region.
+template-file-path: templates/07-cdn.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  PriceClass: PriceClass_100
+tags:
+  Project: onward
+  Environment: dev
+  Owner: platform-team
+  ManagedBy: cloudformation

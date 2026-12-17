@@ -1,0 +1,14 @@
+template-file-path: templates/04-photo-bucket.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  # Name is deterministic: <project>-<env>-photos-replica-<account>-<replica region>.
+  # Replace <ACCOUNT_ID> with the AWS account id before the first sync.
+  ReplicaBucketArn: arn:aws:s3:::onward-dev-photos-replica-<ACCOUNT_ID>-eu-central-1
+  NoncurrentVersionDays: "30"
+  InfrequentAccessAfterDays: "90"
+tags:
+  Project: onward
+  Environment: dev
+  Owner: platform-team
+  ManagedBy: cloudformation

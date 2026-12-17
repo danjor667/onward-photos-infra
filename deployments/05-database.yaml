@@ -1,0 +1,13 @@
+template-file-path: templates/05-database.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  InstanceClass: db.t4g.micro
+  EngineVersion: "16"
+  BackupRetentionDays: "7"
+  DeletionProtection: "true"
+tags:
+  Project: onward
+  Environment: dev
+  Owner: platform-team
+  ManagedBy: cloudformation

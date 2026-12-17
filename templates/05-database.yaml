@@ -1,0 +1,73 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Onward photos - RDS PostgreSQL, Multi-AZ, in isolated subnets. The master
+  password is generated and held by RDS in AWS Secrets Manager; it never
+  appears in a template or repository.
+
+Parameters:
+  Project:
+    Type: String
+    Default: onward
+  Environment:
+    Type: String
+    Default: dev
+  InstanceClass:
+    Type: String
+    Default: db.t4g.micro
+  EngineVersion:
+    Type: String
+    Default: "16"
+    Description: PostgreSQL major version (adjust if your Region needs a minor version).
+  AllocatedStorageGb:
+    Type: Number
+    Default: 20
+  BackupRetentionDays:
+    Type: Number
+    Default: 7
+  DeletionProtection:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+
+Resources:
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Isolated subnets for the photo database
+      SubnetIds: !Split [",", !ImportValue { "Fn::Sub": "${Project}-${Environment}-DbSubnets" }]
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: !Sub "${Project}-${Environment}-photos-db"
+      Engine: postgres
+      EngineVersion: !Ref EngineVersion
+      DBInstanceClass: !Ref InstanceClass
+      DBName: photos
+      MasterUsername: photoadmin
+      ManageMasterUserPassword: true
+      AllocatedStorage: !Ref AllocatedStorageGb
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: true
+      PubliclyAccessible: false
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups:
+        - !ImportValue { "Fn::Sub": "${Project}-${Environment}-DbSgId" }
+      BackupRetentionPeriod: !Ref BackupRetentionDays
+      CopyTagsToSnapshot: true
+      DeletionProtection: !Ref DeletionProtection
+      AutoMinorVersionUpgrade: true
+
+Outputs:
+  DbEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+    Export: { Name: !Sub "${Project}-${Environment}-DbEndpoint" }
+  DbPort:
+    Value: !GetAtt Database.Endpoint.Port
+    Export: { Name: !Sub "${Project}-${Environment}-DbPort" }
+  DbSecretArn:
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
+    Export: { Name: !Sub "${Project}-${Environment}-DbSecretArn" }
