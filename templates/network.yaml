@@ -46,7 +46,6 @@ Parameters:
 
 Conditions:
   UsePrefixList: !Not [!Equals [!Ref CloudFrontPrefixListId, ""]]
-  NoPrefixList: !Equals [!Ref CloudFrontPrefixListId, ""]
 
 Resources:
   Vpc:
@@ -246,98 +245,80 @@ Resources:
         - !Ref AppRouteTableB
 
   # ---------------- Security groups ----------------
+  # Each group holds all of its own rules. Ingress always names the group that
+  # may call it (DB <- tasks <- ALB), so nothing but the ALB reaches the tasks
+  # and nothing but the tasks reaches the database. Egress to the next tier
+  # uses the VPC range, because two groups cannot name each other in both
+  # directions inside one template.
   AlbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: Internet-facing ALB
       VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - !If
+          - UsePrefixList
+          - IpProtocol: tcp
+            FromPort: 80
+            ToPort: 80
+            SourcePrefixListId: !Ref CloudFrontPrefixListId
+            Description: HTTP from CloudFront only
+          - IpProtocol: tcp
+            FromPort: 80
+            ToPort: 80
+            CidrIp: 0.0.0.0/0
+            Description: HTTP from the internet (origin header enforced by listener rule)
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: !Ref ContainerPort
+          ToPort: !Ref ContainerPort
+          CidrIp: !Ref VpcCidr
+          Description: To Fargate tasks inside the VPC
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-alb-sg" }
-  AlbIngressFromCloudFront:
-    Type: AWS::EC2::SecurityGroupIngress
-    Condition: UsePrefixList
-    Properties:
-      GroupId: !Ref AlbSecurityGroup
-      IpProtocol: tcp
-      FromPort: 80
-      ToPort: 80
-      SourcePrefixListId: !Ref CloudFrontPrefixListId
-      Description: HTTP from CloudFront only
-  AlbIngressFromInternet:
-    Type: AWS::EC2::SecurityGroupIngress
-    Condition: NoPrefixList
-    Properties:
-      GroupId: !Ref AlbSecurityGroup
-      IpProtocol: tcp
-      FromPort: 80
-      ToPort: 80
-      CidrIp: 0.0.0.0/0
-      Description: HTTP from the internet (origin header enforced by listener rule)
-  AlbEgressToTasks:
-    Type: AWS::EC2::SecurityGroupEgress
-    Properties:
-      GroupId: !Ref AlbSecurityGroup
-      IpProtocol: tcp
-      FromPort: !Ref ContainerPort
-      ToPort: !Ref ContainerPort
-      DestinationSecurityGroupId: !Ref TaskSecurityGroup
-      Description: To Fargate tasks
 
   TaskSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: Fargate tasks
       VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref ContainerPort
+          ToPort: !Ref ContainerPort
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+          Description: From the ALB only
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: ECR, S3, Secrets Manager and CloudWatch Logs
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: !Ref VpcCidr
+          Description: To PostgreSQL inside the VPC
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-task-sg" }
-  TaskIngressFromAlb:
-    Type: AWS::EC2::SecurityGroupIngress
-    Properties:
-      GroupId: !Ref TaskSecurityGroup
-      IpProtocol: tcp
-      FromPort: !Ref ContainerPort
-      ToPort: !Ref ContainerPort
-      SourceSecurityGroupId: !Ref AlbSecurityGroup
-      Description: From the ALB only
-  TaskEgressHttps:
-    Type: AWS::EC2::SecurityGroupEgress
-    Properties:
-      GroupId: !Ref TaskSecurityGroup
-      IpProtocol: tcp
-      FromPort: 443
-      ToPort: 443
-      CidrIp: 0.0.0.0/0
-      Description: ECR, S3, Secrets Manager and CloudWatch Logs
-  TaskEgressToDb:
-    Type: AWS::EC2::SecurityGroupEgress
-    Properties:
-      GroupId: !Ref TaskSecurityGroup
-      IpProtocol: tcp
-      FromPort: 5432
-      ToPort: 5432
-      DestinationSecurityGroupId: !Ref DbSecurityGroup
-      Description: To PostgreSQL
 
   DbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: RDS PostgreSQL, reachable from tasks only
       VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref TaskSecurityGroup
+          Description: PostgreSQL from tasks only
       SecurityGroupEgress:
         - IpProtocol: "-1"
           CidrIp: 127.0.0.1/32
           Description: No outbound traffic needed
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-db-sg" }
-  DbIngressFromTasks:
-    Type: AWS::EC2::SecurityGroupIngress
-    Properties:
-      GroupId: !Ref DbSecurityGroup
-      IpProtocol: tcp
-      FromPort: 5432
-      ToPort: 5432
-      SourceSecurityGroupId: !Ref TaskSecurityGroup
-      Description: PostgreSQL from tasks only
 
 Outputs:
   VpcId:
