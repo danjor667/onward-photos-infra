@@ -3,7 +3,7 @@ template-file-path: templates/app.yaml
 parameters:
   Project: onward
   Environment: dev
-  ImageTag: 53fff02
+  ImageTag: 53b48e3
   DesiredCount: "2"
   StudentFullName: Jordan Steve
   EnforceOriginHeader: "true"
