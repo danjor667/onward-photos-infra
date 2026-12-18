@@ -3,7 +3,6 @@ template-file-path: templates/network.yaml
 parameters:
   Project: onward
   Environment: dev
-  ContainerPort: "8000"
   CloudFrontPrefixListId: pl-a3a144ca
 tags:
   Project: onward

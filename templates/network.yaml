@@ -11,9 +11,6 @@ Parameters:
   Environment:
     Type: String
     Default: dev
-  ContainerPort:
-    Type: Number
-    Default: 8000
   CloudFrontPrefixListId:
     Type: String
     Default: ""
@@ -254,9 +251,9 @@ Resources:
             Description: HTTP from the internet (the app checks the origin header)
       SecurityGroupEgress:
         - IpProtocol: tcp
-          FromPort: !Ref ContainerPort
-          ToPort: !Ref ContainerPort
-          CidrIp: !GetAtt Vpc.CidrBlock
+          FromPort: 8000
+          ToPort: 8000
+          CidrIp: 10.0.0.0/16
           Description: To Fargate tasks inside the VPC
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-alb-sg" }
@@ -268,8 +265,8 @@ Resources:
       VpcId: !Ref Vpc
       SecurityGroupIngress:
         - IpProtocol: tcp
-          FromPort: !Ref ContainerPort
-          ToPort: !Ref ContainerPort
+          FromPort: 8000
+          ToPort: 8000
           SourceSecurityGroupId: !Ref AlbSecurityGroup
           Description: From the ALB only
       SecurityGroupEgress:
@@ -281,7 +278,7 @@ Resources:
         - IpProtocol: tcp
           FromPort: 5432
           ToPort: 5432
-          CidrIp: !GetAtt Vpc.CidrBlock
+          CidrIp: 10.0.0.0/16
           Description: To PostgreSQL inside the VPC
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-task-sg" }
