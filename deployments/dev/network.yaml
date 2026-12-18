@@ -4,7 +4,7 @@ parameters:
   Project: onward
   Environment: dev
   ContainerPort: "8000"
-  CloudFrontPrefixListId: ""
+  CloudFrontPrefixListId: pl-a3a144ca
 tags:
   Project: onward
   Environment: dev
