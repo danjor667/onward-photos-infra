@@ -13,7 +13,7 @@ second `eu-west-1` (replica photo bucket only).
 | Stack (`onward-dev-photos-…`) | Region | Template | What it makes |
 |---|---|---|---|
 | `network` | primary | `templates/network.yaml` | VPC over 2 AZs, public/app/db subnets, NAT per AZ, S3 endpoint, security groups |
-| `registry` | primary | `templates/registry.yaml` | ECR repository, GitHub Actions OIDC role (push images only) |
+| `registry` | primary | `templates/registry.yaml` | ECR repository (immutable tags, scan on push, keeps the last 20 images) |
 | `replica-bucket` | **second** | `templates/replica-bucket.yaml` | Replica S3 bucket (versioned, private, encrypted) |
 | `photo-bucket` | primary | `templates/photo-bucket.yaml` | Private photo bucket with versioning and replication to the replica |
 | `database` | primary | `templates/database.yaml` | RDS PostgreSQL Multi-AZ; password generated and held in Secrets Manager |
