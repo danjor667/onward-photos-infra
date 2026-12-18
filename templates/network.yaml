@@ -11,27 +11,6 @@ Parameters:
   Environment:
     Type: String
     Default: dev
-  VpcCidr:
-    Type: String
-    Default: 10.0.0.0/16
-  PublicSubnetACidr:
-    Type: String
-    Default: 10.0.0.0/24
-  PublicSubnetBCidr:
-    Type: String
-    Default: 10.0.1.0/24
-  AppSubnetACidr:
-    Type: String
-    Default: 10.0.2.0/24
-  AppSubnetBCidr:
-    Type: String
-    Default: 10.0.3.0/24
-  DbSubnetACidr:
-    Type: String
-    Default: 10.0.4.0/24
-  DbSubnetBCidr:
-    Type: String
-    Default: 10.0.5.0/24
   ContainerPort:
     Type: Number
     Default: 8000
@@ -42,16 +21,21 @@ Parameters:
       Optional. Id of the CloudFront origin-facing managed prefix list in this
       Region (aws ec2 describe-managed-prefix-lists). When set, the ALB accepts
       traffic only from CloudFront. When empty, the ALB accepts port 80 from
-      anywhere and relies on the origin header check in the app stack.
+      anywhere and relies on the app's origin header check alone.
 
 Conditions:
   UsePrefixList: !Not [!Equals [!Ref CloudFrontPrefixListId, ""]]
 
+# Address plan (fixed, not parameters):
+#   VPC 10.0.0.0/16
+#   public  10.0.0.0/24 (AZ a)  10.0.1.0/24 (AZ b)   ALB, NAT gateways
+#   app     10.0.2.0/24 (AZ a)  10.0.3.0/24 (AZ b)   Fargate tasks
+#   db      10.0.4.0/24 (AZ a)  10.0.5.0/24 (AZ b)   RDS
 Resources:
   Vpc:
     Type: AWS::EC2::VPC
     Properties:
-      CidrBlock: !Ref VpcCidr
+      CidrBlock: 10.0.0.0/16
       EnableDnsSupport: true
       EnableDnsHostnames: true
       Tags:
@@ -75,7 +59,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs ""]
-      CidrBlock: !Ref PublicSubnetACidr
+      CidrBlock: 10.0.0.0/24
       MapPublicIpOnLaunch: false
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-public-a" }
@@ -84,7 +68,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [1, !GetAZs ""]
-      CidrBlock: !Ref PublicSubnetBCidr
+      CidrBlock: 10.0.1.0/24
       MapPublicIpOnLaunch: false
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-public-b" }
@@ -95,7 +79,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs ""]
-      CidrBlock: !Ref AppSubnetACidr
+      CidrBlock: 10.0.2.0/24
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-app-a" }
   AppSubnetB:
@@ -103,7 +87,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [1, !GetAZs ""]
-      CidrBlock: !Ref AppSubnetBCidr
+      CidrBlock: 10.0.3.0/24
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-app-b" }
 
@@ -113,7 +97,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs ""]
-      CidrBlock: !Ref DbSubnetACidr
+      CidrBlock: 10.0.4.0/24
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-db-a" }
   DbSubnetB:
@@ -121,7 +105,7 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [1, !GetAZs ""]
-      CidrBlock: !Ref DbSubnetBCidr
+      CidrBlock: 10.0.5.0/24
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-db-b" }
 
@@ -267,12 +251,12 @@ Resources:
             FromPort: 80
             ToPort: 80
             CidrIp: 0.0.0.0/0
-            Description: HTTP from the internet (origin header enforced by listener rule)
+            Description: HTTP from the internet (the app checks the origin header)
       SecurityGroupEgress:
         - IpProtocol: tcp
           FromPort: !Ref ContainerPort
           ToPort: !Ref ContainerPort
-          CidrIp: !Ref VpcCidr
+          CidrIp: !GetAtt Vpc.CidrBlock
           Description: To Fargate tasks inside the VPC
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-alb-sg" }
@@ -297,7 +281,7 @@ Resources:
         - IpProtocol: tcp
           FromPort: 5432
           ToPort: 5432
-          CidrIp: !Ref VpcCidr
+          CidrIp: !GetAtt Vpc.CidrBlock
           Description: To PostgreSQL inside the VPC
       Tags:
         - { Key: Name, Value: !Sub "${Project}-${Environment}-task-sg" }
