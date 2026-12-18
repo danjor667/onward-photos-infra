@@ -1,7 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Onward photos - application. ECS Fargate service in private subnets behind an
-  internet-facing Application Load Balancer. IAM uses managed policies only.
+  internet-facing Application Load Balancer, released blue/green by CodeDeploy
+  (see pipeline.yaml). IAM uses managed policies only.
 
 Parameters:
   Project:
@@ -13,7 +14,10 @@ Parameters:
   ImageTag:
     Type: String
     Default: latest-placeholder
-    Description: Immutable tag of the image pushed to ECR by the application repository.
+    Description: >-
+      Image for the very first start only. After that, releases come from the
+      pipeline (CodeDeploy) and this value must not change: CloudFormation
+      cannot change the task definition of a CodeDeploy-controlled service.
   DesiredCount:
     Type: Number
     Default: 2
@@ -31,17 +35,6 @@ Parameters:
     Type: String
     Default: YOUR FULL NAME
     Description: Full name shown on the application's About page.
-  EnforceOriginHeader:
-    Type: String
-    Default: "true"
-    AllowedValues: ["true", "false"]
-    Description: >-
-      When true the ALB answers 403 unless the request carries the secret
-      header that only CloudFront adds. Set false to test the ALB before the
-      CDN stack exists.
-
-Conditions:
-  CheckOriginHeader: !Equals [!Ref EnforceOriginHeader, "true"]
 
 Resources:
   # ---------------- Secret shared by CloudFront and the ALB ----------------
@@ -76,6 +69,7 @@ Resources:
             Resource:
               - !ImportValue { "Fn::Sub": "${Project}-${Environment}-DbSecretArn" }
               - !Ref DjangoSecretKey
+              - !Ref OriginVerifySecret
 
   TaskExecutionRole:
     Type: AWS::IAM::Role
@@ -148,6 +142,8 @@ Resources:
       SecurityGroups:
         - !ImportValue { "Fn::Sub": "${Project}-${Environment}-AlbSgId" }
 
+  # Two target groups: CodeDeploy starts each release in the idle one, then
+  # points the listener at it. "Blue" is the one serving at first.
   TargetGroup:
     Type: AWS::ElasticLoadBalancingV2::TargetGroup
     Properties:
@@ -164,6 +160,28 @@ Resources:
         - Key: deregistration_delay.timeout_seconds
           Value: "30"
 
+  GreenTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${Project}-${Environment}-tg-green"
+      VpcId: !ImportValue { "Fn::Sub": "${Project}-${Environment}-VpcId" }
+      TargetType: ip
+      Protocol: HTTP
+      Port: !Ref ContainerPort
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: "30"
+
+  # CodeDeploy switches releases by changing this default action, so it
+  # forwards everything. Only CloudFront can reach the ALB (security group uses
+  # the CloudFront prefix list), and the app refuses requests without the
+  # secret X-Origin-Verify header (gallery/middleware.py in the app repo).
+  # After the first release, CodeDeploy owns which target group is live:
+  # CloudFormation leaves the action alone unless this block changes.
   HttpListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
     Properties:
@@ -171,29 +189,6 @@ Resources:
       Port: 80
       Protocol: HTTP
       DefaultActions:
-        - !If
-          - CheckOriginHeader
-          - Type: fixed-response
-            FixedResponseConfig:
-              StatusCode: "403"
-              ContentType: text/plain
-              MessageBody: Forbidden
-          - Type: forward
-            TargetGroupArn: !Ref TargetGroup
-
-  OriginHeaderRule:
-    Type: AWS::ElasticLoadBalancingV2::ListenerRule
-    Condition: CheckOriginHeader
-    Properties:
-      ListenerArn: !Ref HttpListener
-      Priority: 10
-      Conditions:
-        - Field: http-header
-          HttpHeaderConfig:
-            HttpHeaderName: X-Origin-Verify
-            Values:
-              - !Sub "{{resolve:secretsmanager:${OriginVerifySecret}:SecretString}}"
-      Actions:
         - Type: forward
           TargetGroupArn: !Ref TargetGroup
 
@@ -234,6 +229,8 @@ Resources:
           Secrets:
             - Name: DJANGO_SECRET_KEY
               ValueFrom: !Ref DjangoSecretKey
+            - Name: ORIGIN_VERIFY_SECRET
+              ValueFrom: !Ref OriginVerifySecret
             - Name: DB_USER
               ValueFrom: !Sub
                 - "${SecretArn}:username::"
@@ -249,22 +246,20 @@ Resources:
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: app
 
+  # The task definition above starts the service. Every later release is a
+  # new task definition registered by the pipeline and rolled out by CodeDeploy.
   Service:
     Type: AWS::ECS::Service
     DependsOn: HttpListener
     Properties:
-      ServiceName: !Sub "${Project}-${Environment}-photos"
+      ServiceName: !Sub "${Project}-${Environment}-photos-bg"
       Cluster: !Ref Cluster
       LaunchType: FARGATE
       DesiredCount: !Ref DesiredCount
       TaskDefinition: !Ref TaskDefinition
       HealthCheckGracePeriodSeconds: 60
-      DeploymentConfiguration:
-        MinimumHealthyPercent: 100
-        MaximumPercent: 200
-        DeploymentCircuitBreaker:
-          Enable: true
-          Rollback: true
+      DeploymentController:
+        Type: CODE_DEPLOY
       NetworkConfiguration:
         AwsvpcConfiguration:
           AssignPublicIp: DISABLED
@@ -283,3 +278,31 @@ Outputs:
   OriginVerifySecretArn:
     Value: !Ref OriginVerifySecret
     Export: { Name: !Sub "${Project}-${Environment}-OriginVerifySecretArn" }
+  # Read by the pipeline stack.
+  ClusterName:
+    Value: !Ref Cluster
+    Export: { Name: !Sub "${Project}-${Environment}-ClusterName" }
+  ServiceName:
+    Value: !GetAtt Service.Name
+    Export: { Name: !Sub "${Project}-${Environment}-ServiceName" }
+  ListenerArn:
+    Value: !Ref HttpListener
+    Export: { Name: !Sub "${Project}-${Environment}-ListenerArn" }
+  BlueTargetGroupName:
+    Value: !GetAtt TargetGroup.TargetGroupName
+    Export: { Name: !Sub "${Project}-${Environment}-BlueTargetGroupName" }
+  GreenTargetGroupName:
+    Value: !GetAtt GreenTargetGroup.TargetGroupName
+    Export: { Name: !Sub "${Project}-${Environment}-GreenTargetGroupName" }
+  TaskExecutionRoleArn:
+    Value: !GetAtt TaskExecutionRole.Arn
+    Export: { Name: !Sub "${Project}-${Environment}-TaskExecutionRoleArn" }
+  TaskRoleArn:
+    Value: !GetAtt TaskRole.Arn
+    Export: { Name: !Sub "${Project}-${Environment}-TaskRoleArn" }
+  LogGroupName:
+    Value: !Ref LogGroup
+    Export: { Name: !Sub "${Project}-${Environment}-AppLogGroupName" }
+  DjangoSecretArn:
+    Value: !Ref DjangoSecretKey
+    Export: { Name: !Sub "${Project}-${Environment}-DjangoSecretArn" }

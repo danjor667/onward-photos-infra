@@ -1,0 +1,17 @@
+# GitSync deployment file for stack onward-dev-photos-pipeline.
+# A push to the app repository's main branch releases it: CodeBuild tests and
+# builds, CodeDeploy rolls it out blue/green.
+template-file-path: templates/pipeline.yaml
+parameters:
+  Project: onward
+  Environment: dev
+  ConnectionArn: arn:aws:codeconnections:eu-central-1:585008053249:connection/c6a367f0-dcf3-4bb8-bbe4-dba80664e87a
+  AppRepository: danjor667/onward-photos-app
+  Branch: main
+  StudentFullName: Jordan Steve
+  DeploymentConfigName: CodeDeployDefault.ECSAllAtOnce
+  RollbackWindowMinutes: "5"
+tags:
+  Project: onward
+  Environment: dev
+  Owner: Jordan Steve

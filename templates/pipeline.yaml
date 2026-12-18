@@ -1,0 +1,384 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Onward photos - release pipeline. A push to the application repository's
+  main branch starts CodePipeline: CodeBuild tests the app, builds the image
+  and pushes it to ECR, then CodeDeploy rolls it out blue/green, with
+  automatic rollback. IAM uses managed policies only.
+
+Parameters:
+  Project:
+    Type: String
+    Default: onward
+  Environment:
+    Type: String
+    Default: dev
+  ConnectionArn:
+    Type: String
+    Description: Approved GitHub connection in this Region that can read the application repository.
+  AppRepository:
+    Type: String
+    Description: owner/name of the application repository.
+  Branch:
+    Type: String
+    Default: main
+  StudentFullName:
+    Type: String
+    Description: Shown on the About page (passed into the task definition).
+  DeploymentConfigName:
+    Type: String
+    Default: CodeDeployDefault.ECSAllAtOnce
+    AllowedValues:
+      - CodeDeployDefault.ECSAllAtOnce
+      - CodeDeployDefault.ECSCanary10Percent5Minutes
+      - CodeDeployDefault.ECSLinear10PercentEvery1Minutes
+    Description: How traffic moves from the old version to the new one.
+  RollbackWindowMinutes:
+    Type: Number
+    Default: 5
+    Description: >-
+      How long the old version keeps running after a release, ready for an
+      instant rollback. Both versions are billed during this window.
+
+Resources:
+  # ---------------- Artifact bucket ----------------
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${Project}-${Environment}-photos-pipeline-${AWS::AccountId}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-pipeline-files
+            Status: Enabled
+            ExpirationInDays: 30
+
+  # ---------------- CodeBuild: test, build, push ----------------
+  BuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/codebuild/${Project}-${Environment}-photos"
+      RetentionInDays: 30
+
+  BuildPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${Project}-${Environment}-photos-build"
+      Description: Lets CodeBuild write its logs, read and write pipeline files, and push the app image.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Logs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !Sub "${BuildLogGroup.Arn}"
+          - Sid: PipelineFiles
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:GetObjectVersion
+              - s3:PutObject
+            Resource: !Sub "${ArtifactBucket.Arn}/*"
+          - Sid: EcrLogin
+            Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"   # this action has no resource to scope to
+          - Sid: PushAppImageOnly
+            Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:BatchGetImage
+              - ecr:CompleteLayerUpload
+              - ecr:DescribeImages
+              - ecr:GetDownloadUrlForLayer
+              - ecr:InitiateLayerUpload
+              - ecr:PutImage
+              - ecr:UploadLayerPart
+            Resource: !ImportValue { "Fn::Sub": "${Project}-${Environment}-EcrRepositoryArn" }
+
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Project}-${Environment}-photos-build"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - !Ref BuildPolicy
+
+  # The values the task definition needs are passed in here, so the app
+  # repository holds no account IDs, ARNs or host names (see its buildspec.yml
+  # and deploy/taskdef.json).
+  BuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${Project}-${Environment}-photos"
+      Description: Tests the photo app, builds its image and prepares the CodeDeploy release files
+      ServiceRole: !GetAtt BuildRole.Arn
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: buildspec.yml
+      Artifacts:
+        Type: CODEPIPELINE
+      TimeoutInMinutes: 20
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref BuildLogGroup
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux-x86_64-standard:5.0
+        PrivilegedMode: true   # required to run docker build
+        EnvironmentVariables:
+          - Name: PROJECT
+            Value: !Ref Project
+          - Name: ENVIRONMENT
+            Value: !Ref Environment
+          - Name: REPOSITORY_URI
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-EcrRepositoryUri" }
+          - Name: EXECUTION_ROLE_ARN
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-TaskExecutionRoleArn" }
+          - Name: TASK_ROLE_ARN
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-TaskRoleArn" }
+          - Name: PHOTO_BUCKET
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-PhotoBucketName" }
+          - Name: DB_HOST
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-DbEndpoint" }
+          - Name: DB_PORT
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-DbPort" }
+          - Name: DB_SECRET_ARN
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-DbSecretArn" }
+          - Name: DJANGO_SECRET_ARN
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-DjangoSecretArn" }
+          - Name: ORIGIN_VERIFY_SECRET_ARN
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-OriginVerifySecretArn" }
+          - Name: LOG_GROUP
+            Value: !ImportValue { "Fn::Sub": "${Project}-${Environment}-AppLogGroupName" }
+          - Name: STUDENT_FULL_NAME
+            Value: !Ref StudentFullName
+
+  # ---------------- CodeDeploy: blue/green on ECS ----------------
+  CodeDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Project}-${Environment}-photos-codedeploy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codedeploy.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSCodeDeployRoleForECS"
+
+  CodeDeployApplication:
+    Type: AWS::CodeDeploy::Application
+    Properties:
+      ApplicationName: !Sub "${Project}-${Environment}-photos"
+      ComputePlatform: ECS
+
+  # Each release starts in the idle target group, is health-checked there,
+  # then the listener is pointed at it. The old tasks stay up for the rollback
+  # window and are then stopped.
+  DeploymentGroup:
+    Type: AWS::CodeDeploy::DeploymentGroup
+    Properties:
+      ApplicationName: !Ref CodeDeployApplication
+      DeploymentGroupName: !Sub "${Project}-${Environment}-photos"
+      ServiceRoleArn: !GetAtt CodeDeployRole.Arn
+      DeploymentConfigName: !Ref DeploymentConfigName
+      DeploymentStyle:
+        DeploymentType: BLUE_GREEN
+        DeploymentOption: WITH_TRAFFIC_CONTROL
+      ECSServices:
+        - ClusterName: !ImportValue { "Fn::Sub": "${Project}-${Environment}-ClusterName" }
+          ServiceName: !ImportValue { "Fn::Sub": "${Project}-${Environment}-ServiceName" }
+      LoadBalancerInfo:
+        TargetGroupPairInfoList:
+          - ProdTrafficRoute:
+              ListenerArns:
+                - !ImportValue { "Fn::Sub": "${Project}-${Environment}-ListenerArn" }
+            TargetGroups:
+              - Name: !ImportValue { "Fn::Sub": "${Project}-${Environment}-BlueTargetGroupName" }
+              - Name: !ImportValue { "Fn::Sub": "${Project}-${Environment}-GreenTargetGroupName" }
+      BlueGreenDeploymentConfiguration:
+        DeploymentReadyOption:
+          ActionOnTimeout: CONTINUE_DEPLOYMENT   # no manual approval step
+        TerminateBlueInstancesOnDeploymentSuccess:
+          Action: TERMINATE
+          TerminationWaitTimeInMinutes: !Ref RollbackWindowMinutes
+      AutoRollbackConfiguration:
+        Enabled: true
+        Events:
+          - DEPLOYMENT_FAILURE          # new tasks never became healthy
+          - DEPLOYMENT_STOP_ON_REQUEST  # someone pressed "Stop and roll back"
+
+  # ---------------- CodePipeline ----------------
+  PipelinePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${Project}-${Environment}-photos-pipeline"
+      Description: Read the app repository, run the build, register the task definition, start the blue/green deployment.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadAppRepository
+            Effect: Allow
+            Action:
+              - codeconnections:UseConnection
+              - codestar-connections:UseConnection
+            Resource: !Ref ConnectionArn
+          - Sid: PipelineFiles
+            Effect: Allow
+            Action:
+              - s3:GetBucketLocation
+              - s3:GetBucketVersioning
+              - s3:GetObject
+              - s3:GetObjectVersion
+              - s3:ListBucket
+              - s3:PutObject
+            Resource:
+              - !GetAtt ArtifactBucket.Arn
+              - !Sub "${ArtifactBucket.Arn}/*"
+          - Sid: RunBuild
+            Effect: Allow
+            Action:
+              - codebuild:BatchGetBuilds
+              - codebuild:StartBuild
+            Resource: !GetAtt BuildProject.Arn
+          - Sid: RegisterTaskDefinition
+            Effect: Allow
+            Action:
+              - ecs:RegisterTaskDefinition
+              - ecs:TagResource
+            Resource: "*"   # RegisterTaskDefinition does not support resource scoping
+          - Sid: PassTaskRolesToEcsOnly
+            Effect: Allow
+            Action: iam:PassRole
+            Resource:
+              - !ImportValue { "Fn::Sub": "${Project}-${Environment}-TaskExecutionRoleArn" }
+              - !ImportValue { "Fn::Sub": "${Project}-${Environment}-TaskRoleArn" }
+            Condition:
+              StringEquals:
+                iam:PassedToService: ecs-tasks.amazonaws.com
+          - Sid: StartBlueGreenDeployment
+            Effect: Allow
+            Action:
+              - codedeploy:CreateDeployment
+              - codedeploy:GetApplication
+              - codedeploy:GetApplicationRevision
+              - codedeploy:GetDeployment
+              - codedeploy:RegisterApplicationRevision
+            Resource:
+              - !Sub "arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:application:${Project}-${Environment}-photos"
+              - !Sub "arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:deploymentgroup:${Project}-${Environment}-photos/${Project}-${Environment}-photos"
+          - Sid: ReadDeploymentConfig
+            Effect: Allow
+            Action: codedeploy:GetDeploymentConfig
+            Resource: !Sub "arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:deploymentconfig:*"
+
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Project}-${Environment}-photos-pipeline"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codepipeline.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - !Ref PipelinePolicy
+
+  Pipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      Name: !Sub "${Project}-${Environment}-photos"
+      PipelineType: V2
+      ExecutionMode: QUEUED   # releases run one after another, never in parallel
+      RoleArn: !GetAtt PipelineRole.Arn
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucket
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: AppRepository
+              ActionTypeId:
+                Category: Source
+                Owner: AWS
+                Provider: CodeStarSourceConnection
+                Version: "1"
+              Configuration:
+                ConnectionArn: !Ref ConnectionArn
+                FullRepositoryId: !Ref AppRepository
+                BranchName: !Ref Branch
+                DetectChanges: true   # a push to the branch starts the pipeline
+              OutputArtifacts:
+                - Name: Source
+        - Name: Build
+          Actions:
+            - Name: TestBuildPush
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              Configuration:
+                ProjectName: !Ref BuildProject
+              InputArtifacts:
+                - Name: Source
+              OutputArtifacts:
+                - Name: Release
+        - Name: Deploy
+          Actions:
+            - Name: BlueGreen
+              ActionTypeId:
+                Category: Deploy
+                Owner: AWS
+                Provider: CodeDeployToECS
+                Version: "1"
+              InputArtifacts:
+                - Name: Release
+              Configuration:
+                ApplicationName: !Ref CodeDeployApplication
+                DeploymentGroupName: !Ref DeploymentGroup
+                TaskDefinitionTemplateArtifact: Release
+                TaskDefinitionTemplatePath: taskdef.json
+                AppSpecTemplateArtifact: Release
+                AppSpecTemplatePath: appspec.yaml
+                # Puts the image just built (imageDetail.json) in place of
+                # <IMAGE1_NAME> in taskdef.json.
+                Image1ArtifactName: Release
+                Image1ContainerName: IMAGE1_NAME
+
+Outputs:
+  PipelineName:
+    Value: !Ref Pipeline
+  PipelineConsoleUrl:
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/codesuite/codepipeline/pipelines/${Pipeline}/view"

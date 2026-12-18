@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Onward photos - CloudFront in front of the ALB (stretch objective). Photo
+  Onward photos - CloudFront in front of the ALB. Photo
   responses are cached at the edge; every cache miss is answered by the app.
 
 Parameters:

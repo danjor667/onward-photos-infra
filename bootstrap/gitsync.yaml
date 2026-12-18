@@ -25,18 +25,20 @@ Parameters:
     Default: main
   DeployPhase:
     Type: String
-    AllowedValues: ['1', '2', '3', '4']
+    AllowedValues: ['1', '2', '3', '4', '5']
     Default: '1'
     Description: >-
       Stacks depend on each other, so they are switched on in order.
       1 = network, registry. 2 = + photo-bucket, database (needs the replica
       bucket stack in the second Region). 3 = + app (starts with no tasks until
-      an image exists). 4 = + cdn.
+      an image exists). 4 = + cdn. 5 = + pipeline (CodePipeline, CodeBuild,
+      CodeDeploy for app releases).
 
 Conditions:
   Phase2: !Not [!Equals [!Ref DeployPhase, '1']]
-  Phase3: !Or [!Equals [!Ref DeployPhase, '3'], !Equals [!Ref DeployPhase, '4']]
-  Phase4: !Equals [!Ref DeployPhase, '4']
+  Phase3: !Not [!Or [!Equals [!Ref DeployPhase, '1'], !Equals [!Ref DeployPhase, '2']]]
+  Phase4: !Or [!Equals [!Ref DeployPhase, '4'], !Equals [!Ref DeployPhase, '5']]
+  Phase5: !Equals [!Ref DeployPhase, '5']
 
 Resources:
   RepositoryLink:
@@ -102,6 +104,9 @@ Resources:
             Effect: Allow
             Action:
               - cloudfront:*
+              - codebuild:*
+              - codedeploy:*
+              - codepipeline:*
               - ec2:*
               - ecr:*
               - ecs:*
@@ -114,6 +119,14 @@ Resources:
               - kms:Decrypt
               - kms:GenerateDataKey
             Resource: '*'
+          - Sid: PipelineUsesGitHubConnection
+            Effect: Allow
+            Action:
+              - codeconnections:PassConnection
+              - codeconnections:UseConnection
+              - codestar-connections:PassConnection
+              - codestar-connections:UseConnection
+            Resource: !Ref ConnectionArn
           - Sid: OnwardBucketsOnly
             Effect: Allow
             Action: s3:*
@@ -145,6 +158,7 @@ Resources:
                 'iam:PolicyARN':
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/onward-*'
                   - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+                  - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AWSCodeDeployRoleForECS'
           - Sid: OnwardPoliciesOnly
             Effect: Allow
             Action:
@@ -265,6 +279,19 @@ Resources:
       RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
       Branch: !Ref Branch
       ConfigFile: !Sub 'deployments/${Environment}/cdn.yaml'
+      RoleArn: !GetAtt GitSyncRole.Arn
+      PublishDeploymentStatus: ENABLED
+      TriggerResourceUpdateOn: FILE_CHANGE
+
+  PipelineSync:
+    Type: AWS::CodeStarConnections::SyncConfiguration
+    Condition: Phase5
+    Properties:
+      SyncType: CFN_STACK_SYNC
+      ResourceName: !Sub 'onward-${Environment}-${Purpose}-pipeline'
+      RepositoryLinkId: !GetAtt RepositoryLink.RepositoryLinkId
+      Branch: !Ref Branch
+      ConfigFile: !Sub 'deployments/${Environment}/pipeline.yaml'
       RoleArn: !GetAtt GitSyncRole.Arn
       PublishDeploymentStatus: ENABLED
       TriggerResourceUpdateOn: FILE_CHANGE

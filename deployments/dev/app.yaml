@@ -1,12 +1,15 @@
 # GitSync deployment file for stack onward-dev-photos-app.
+# ImageTag is the image the service STARTS with. App releases go through the
+# pipeline (onward-dev-photos-pipeline), not through this file. Do not change
+# ImageTag: CloudFormation cannot change the task definition of a service
+# that CodeDeploy controls, and the update would fail.
 template-file-path: templates/app.yaml
 parameters:
   Project: onward
   Environment: dev
-  ImageTag: 53b48e3
+  ImageTag: 06f1cb9
   DesiredCount: "2"
   StudentFullName: Jordan Steve
-  EnforceOriginHeader: "true"
 tags:
   Project: onward
   Environment: dev
