@@ -39,15 +39,24 @@ PRIMARY=eu-central-1; SECOND=eu-west-1
 3. **GitSync.** Deploy `bootstrap/gitsync.yaml` in `$PRIMARY` (creates the role and
    syncs) with `DeployPhase=1`, then `bootstrap/gitsync-replica.yaml` in `$SECOND`.
 4. **Phases.** Create the next placeholders and raise `DeployPhase`:
-   2 = `photo-bucket`, `database`; 3 = `app`; 4 = `cdn`.
-5. **Image.** Push to `main` in `onward-photos-app`; GitHub Actions builds and pushes
-   an image tagged with the commit. Set `ImageTag` and `DesiredCount: "2"` in
-   `deployments/dev/app.yaml` and push.
+   2 = `photo-bucket`, `database`; 3 = `app`; 4 = `cdn`; 5 = `pipeline`.
+5. **First image.** Before phase 3, build and push one image by hand (tag = commit)
+   and set it as `ImageTag` in `deployments/dev/app.yaml`. The service starts
+   from it.
+6. **Releases.** From phase 5 on, a push to `main` in `onward-photos-app` releases it:
+   CodePipeline -> CodeBuild (tests, image to ECR, `taskdef.json`) -> CodeDeploy
+   blue/green, with automatic rollback if the new tasks are unhealthy. Do not
+   change `ImageTag` after that: CloudFormation cannot change the task definition
+   of a service CodeDeploy controls.
 
 ## Notes
 
 - No inline IAM policies; no credentials in the repository. RDS generates the
   database password; Secrets Manager generates the Django key and the
   CloudFront-to-ALB header secret.
-- The ALB answers 403 unless a request carries the secret header added by CloudFront.
+- The ALB only accepts connections from CloudFront (managed prefix list on its
+  security group), and the app answers 403 unless a request carries the secret
+  header CloudFront adds (`/health` excepted, for load balancer health checks).
+  The listener forwards everything because CodeDeploy switches releases by
+  changing its default action.
 - CloudFront reaches the ALB over HTTP (no domain or certificate yet).
